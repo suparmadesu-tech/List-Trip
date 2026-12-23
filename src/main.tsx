@@ -5,6 +5,7 @@ import { BrowserRouter, Link, NavLink, Route, Routes, useLocation, useNavigate }
 import { History, Home, Plus, Luggage, Settings } from 'lucide-react'
 import { configured, countdown, db, TripCard, FormSpec, itemsOf, Modal, Progress, STATUS, Trip } from './lib'
 import { Detail, tripForm } from './Detail'
+import { InstallApp } from './install'
 import './index.css'
 
 export type Ctx = { trips: Trip[]; open: (f: FormSpec) => void; run: (q: PromiseLike<{ error: { message: string } | null }>, ok?: string) => Promise<boolean>; reload: () => Promise<void>; toast: (s: string) => void; name: string }
@@ -46,6 +47,7 @@ function TripList({ ctx, mode }: { ctx: Ctx; mode: 'home' | 'trips' | 'history' 
         <h1 className="mt-1 text-2xl font-bold break-words">Halo, {ctx.name}</h1>
         <p>Siap berkemas untuk petualangan berikutnya?</p>
       </header>
+      <InstallApp />
       <div className="grid grid-cols-3 gap-2 text-center">{([['Total', ctx.trips.length, 'bg-white'], ['Aktif', active.length, 'bg-orange-100'], ['Selesai', ctx.trips.filter(t => t.status === 'completed').length, 'bg-emerald-100']] as const).map(([l, n, c]) => <div key={l} className={'rounded-2xl p-3 ' + c}><b className="text-3xl">{n}</b><div className="text-sm">{l}</div></div>)}</div>
       {next && <><h2 className="font-bold">Keberangkatan terdekat: {countdown(next)}</h2><TripCard t={next} /></>}
       <div className="card border-l-8 border-amber-400"><h2 className="font-bold">Persiapan perjalanan aktif</h2><Progress items={active.flatMap(itemsOf)} /></div>
@@ -88,6 +90,7 @@ function Account({ ctx, email }: { ctx: Ctx; email?: string }) {
       <button className="btn w-full" onClick={download}>Ekspor JSON</button>
       <label className="block text-sm">Impor file JSON<input type="file" accept=".json,application/json" className="pt-2" onChange={e => restore(e.target)} /></label>
     </div>
+    <InstallApp guide />
     <button className="btn alt" onClick={() => db.auth.signOut()}>Keluar</button>
   </>
 }
