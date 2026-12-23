@@ -1,7 +1,7 @@
 # Checklist Perjalanan (dikerjakan dari HP Android)
 
 ## 1. Supabase (browser)
-1. Buat project. SQL Editor: tempel isi `supabase/schema.sql`, lalu Run (sekali saja, di project kosong).
+1. Buat project. SQL Editor: jalankan `supabase/schema.sql` (project kosong), lalu `supabase/002_upgrade.sql`. Jika schema lama sudah jalan, cukup 002.
 2. Authentication > Users > Add user: buat akun Anda (centang Auto Confirm).
 3. Di pengaturan Authentication, matikan "Allow new users to sign up".
 4. Salin Project URL dan Publishable key.
