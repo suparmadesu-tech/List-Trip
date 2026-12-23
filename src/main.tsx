@@ -1,13 +1,13 @@
 import { Session } from '@supabase/supabase-js'
 import { FormEvent, useCallback, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { BrowserRouter, Link, NavLink, Route, Routes, useNavigate } from 'react-router-dom'
-import { History, Home, Luggage, Settings } from 'lucide-react'
-import { configured, db, FormSpec, itemsOf, Modal, Progress, STATUS, Trip } from './lib'
+import { BrowserRouter, Link, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
+import { History, Home, Plus, Luggage, Settings } from 'lucide-react'
+import { configured, countdown, db, TripCard, FormSpec, itemsOf, Modal, Progress, STATUS, Trip } from './lib'
 import { Detail, tripForm } from './Detail'
 import './index.css'
 
-export type Ctx = { trips: Trip[]; open: (f: FormSpec) => void; run: (q: PromiseLike<{ error: { message: string } | null }>, ok?: string) => Promise<boolean>; reload: () => Promise<void> }
+export type Ctx = { trips: Trip[]; open: (f: FormSpec) => void; run: (q: PromiseLike<{ error: { message: string } | null }>, ok?: string) => Promise<boolean>; reload: () => Promise<void>; toast: (s: string) => void; name: string }
 
 function Login() {
   const [error, setError] = useState('')
@@ -29,25 +29,66 @@ function Login() {
 
 function TripList({ ctx, mode }: { ctx: Ctx; mode: 'home' | 'trips' | 'history' }) {
   const [q, setQ] = useState('')
+  const [status, setStatus] = useState('')
   const go = useNavigate()
   const done = (t: Trip) => t.status === 'completed' || t.status === 'cancelled'
   const active = ctx.trips.filter(t => !done(t))
   let list = mode === 'history' ? ctx.trips.filter(done) : ctx.trips
   if (mode === 'home') list = list.slice(0, 3)
+  if (status) list = list.filter(t => t.status === status)
+  const today = new Date().toLocaleDateString('en-CA')
+  const next = active.filter(t => t.departure_date && t.departure_date >= today).sort((a, b) => a.departure_date!.localeCompare(b.departure_date!))[0]
   list = list.filter(t => `${t.name} ${t.destination ?? ''}`.toLowerCase().includes(q.toLowerCase()))
   return <>
-    <h1 className="text-2xl font-bold">{mode === 'home' ? 'Beranda' : mode === 'trips' ? 'Perjalanan' : 'Riwayat'}</h1>
-    {mode === 'home' && <>
-      <div className="grid grid-cols-3 gap-2 text-center">{[['Total', ctx.trips.length], ['Aktif', active.length], ['Selesai', ctx.trips.filter(t => t.status === 'completed').length]].map(([l, n]) => <div key={l} className="rounded-lg bg-white p-3"><b className="text-2xl">{n}</b><div className="text-sm">{l}</div></div>)}</div>
-      <div><h2 className="font-semibold">Persiapan perjalanan aktif</h2><Progress items={active.flatMap(itemsOf)} /></div>
-    </>}
-    {mode !== 'history' && <button className="btn w-full" onClick={() => ctx.open(tripForm(ctx, undefined, id => go('/trips/' + id)))}>Buat perjalanan</button>}
+    {mode === 'home' ? <>
+      <header className="hero">
+        <p className="text-sm opacity-80">{new Date().toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
+        <h1 className="mt-1 text-2xl font-bold break-words">Halo, {ctx.name}</h1>
+        <p>Siap berkemas untuk petualangan berikutnya?</p>
+      </header>
+      <div className="grid grid-cols-3 gap-2 text-center">{([['Total', ctx.trips.length, 'bg-white'], ['Aktif', active.length, 'bg-orange-100'], ['Selesai', ctx.trips.filter(t => t.status === 'completed').length, 'bg-emerald-100']] as const).map(([l, n, c]) => <div key={l} className={'rounded-2xl p-3 ' + c}><b className="text-3xl">{n}</b><div className="text-sm">{l}</div></div>)}</div>
+      {next && <><h2 className="font-bold">Keberangkatan terdekat: {countdown(next)}</h2><TripCard t={next} /></>}
+      <div className="card border-l-8 border-amber-400"><h2 className="font-bold">Persiapan perjalanan aktif</h2><Progress items={active.flatMap(itemsOf)} /></div>
+    </> : <h1 className="text-2xl font-bold">{mode === 'trips' ? 'Perjalanan' : 'Riwayat'}</h1>}
+    {mode !== 'history' && <button className="btn w-full" onClick={() => ctx.open(tripForm(ctx, undefined, id => go('/trips/' + id)))}><Plus size={18} />Buat perjalanan</button>}
+    {mode === 'trips' && <select aria-label="Filter status" value={status} onChange={e => setStatus(e.target.value)}><option value="">Semua status</option>{Object.entries(STATUS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>}
     {mode !== 'home' && <input value={q} onChange={e => setQ(e.target.value)} placeholder="Cari nama atau tujuan" aria-label="Cari" />}
     {mode === 'home' && <h2 className="font-semibold">Terbaru</h2>}
-    {!list.length && <p className="text-slate-600">Belum ada perjalanan di sini.</p>}
-    {list.map(t => <Link key={t.id} to={'/trips/' + t.id} className="tag">
-      <b>{t.name}</b><p className="text-sm text-slate-600">{[t.destination, t.departure_date, STATUS[t.status]].filter(Boolean).join(', ')}</p><Progress items={itemsOf(t)} />
-    </Link>)}
+    {!list.length && <div className="card text-center text-slate-500"><Luggage className="mx-auto" size={40} /><p>Belum ada perjalanan di sini.</p></div>}
+    {list.map(t => <TripCard key={t.id} t={t} />)}
+  </>
+}
+
+function Account({ ctx, email }: { ctx: Ctx; email?: string }) {
+  function download() {
+    const trips = ctx.trips.map(({ name, destination, departure_date, return_date, description, status, categories }) => ({ name, destination, departure_date, return_date, description, status,
+      categories: categories.map(c => ({ name: c.name, position: c.position, items: c.items.map(({ name, quantity, unit, is_prepared, priority, note }) => ({ name, quantity, unit, is_prepared, priority, note })) })) }))
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(new Blob([JSON.stringify({ app: 'travel-checklist', version: 1, trips }, null, 2)], { type: 'application/json' }))
+    a.download = `backup-perjalanan-${new Date().toLocaleDateString('en-CA')}.json`
+    a.click()
+  }
+  async function restore(input: HTMLInputElement) {
+    const file = input.files?.[0]
+    input.value = ''
+    if (!file) return
+    try {
+      const d = JSON.parse(await file.text())
+      const named = (x: any) => typeof x?.name === 'string' && x.name.trim() !== ''
+      const ok = d?.app === 'travel-checklist' && d.version === 1 && Array.isArray(d.trips) && d.trips.every((t: any) => named(t) && t.status in STATUS && Array.isArray(t.categories) && t.categories.every((c: any) => named(c) && Array.isArray(c.items) && c.items.every((i: any) => named(i) && Number(i.quantity) > 0)))
+      if (!ok) throw new Error()
+      ctx.open({ title: `Tambahkan ${d.trips.length} perjalanan dari file? Data lama tetap ada.`, fields: [], confirm: 'Impor',
+        save: async () => { const { error } = await db.rpc('import_backup', { payload: d.trips }); if (error) return error.message; await ctx.reload() } })
+    } catch { ctx.toast('File bukan backup yang valid.') }
+  }
+  return <>
+    <h1 className="text-2xl font-bold">Pengaturan</h1>
+    <p className="card break-all">{email}</p>
+    <div className="card space-y-2"><h2 className="font-bold">Backup dan restore</h2>
+      <button className="btn w-full" onClick={download}>Ekspor JSON</button>
+      <label className="block text-sm">Impor file JSON<input type="file" accept=".json,application/json" className="pt-2" onChange={e => restore(e.target)} /></label>
+    </div>
+    <button className="btn alt" onClick={() => db.auth.signOut()}>Keluar</button>
   </>
 }
 
@@ -63,20 +104,22 @@ function Shell({ session }: { session: Session }) {
     setTrips(list)
   }, [])
   useEffect(() => { reload() }, [reload])
+  useEffect(() => { if (note) { const id = setTimeout(() => setNote(''), 5000); return () => clearTimeout(id) } }, [note])
+  const { pathname } = useLocation()
   const ctx: Ctx = {
-    trips: trips ?? [], open: setForm, reload,
+    trips: trips ?? [], open: f => setForm({ ...f, save: async v => { const m = await f.save(v); if (!m) setNote('Berhasil disimpan'); return m } }), reload, toast: setNote, name: session.user.email?.split('@')[0] ?? '',
     run: async (q, ok = 'Tersimpan') => { const { error } = await q; setNote(error ? 'Gagal: ' + error.message : ok); if (!error) await reload(); return !error }
   }
-  const nav = [['/', 'Beranda', Home], ['/trips', 'Perjalanan', Luggage], ['/history', 'Riwayat', History], ['/settings', 'Akun', Settings]] as const
+  const nav = [['/', 'Beranda', Home], ['/trips', 'Perjalanan', Luggage], ['/history', 'Riwayat', History], ['/settings', 'Pengaturan', Settings]] as const
   return <div className="md:pl-48">
-    <main className="mx-auto flex max-w-2xl flex-col gap-3 p-4 pb-28">
-      {note && <button role="status" className="rounded-md bg-amber-100 p-2 text-left text-sm" onClick={() => setNote('')}>{note} (ketuk untuk tutup)</button>}
-      {!trips ? <><p>Memuat…</p><button className="btn alt" onClick={reload}>Coba lagi</button></> : <Routes>
+    <main key={pathname} className="page mx-auto flex max-w-2xl flex-col gap-3 p-4 pb-28">
+      {note && <button role="status" className="fixed inset-x-4 bottom-20 z-30 rounded-xl bg-slate-900 p-3 text-left text-sm text-white md:left-52" onClick={() => setNote('')}>{note}</button>}
+      {!trips ? <>{[1, 2, 3].map(n => <div key={n} className="h-28 animate-pulse rounded-3xl bg-slate-200" />)}<button className="btn alt" onClick={reload}>Coba lagi</button></> : <Routes>
         <Route path="/" element={<TripList key="h" ctx={ctx} mode="home" />} />
         <Route path="/trips" element={<TripList key="t" ctx={ctx} mode="trips" />} />
         <Route path="/history" element={<TripList key="r" ctx={ctx} mode="history" />} />
         <Route path="/trips/:id" element={<Detail ctx={ctx} />} />
-        <Route path="/settings" element={<><h1 className="text-2xl font-bold">Akun</h1><p className="tag break-all">{session.user.email}</p><button className="btn" onClick={() => db.auth.signOut()}>Keluar</button></>} />
+        <Route path="/settings" element={<Account ctx={ctx} email={session.user.email} />} />
         <Route path="*" element={<p>Halaman tidak ditemukan. <Link to="/" className="underline">Ke beranda</Link></p>} />
       </Routes>}
     </main>
